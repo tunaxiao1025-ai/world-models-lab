@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>World Model Visualization</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2rem;
+            background: linear-gradient(90deg, #00d4ff, #7c3aed);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 30px;
+        }
+        
+        .demo-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        @media (max-width: 800px) {
+            .demo-container {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        .panel {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+        }
+        
+        .panel h2 {
+            font-size: 1.1rem;
+            margin-bottom: 15px;
+            color: #00d4ff;
+        }
+        
+        canvas {
+            width: 100%;
+            aspect-ratio: 1;
+            border-radius: 8px;
+            background: #000;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+        
+        button.primary {
+            background: linear-gradient(135deg, #00d4ff, #7c3aed);
+            color: white;
+        }
+        
+        button.primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0, 212, 255, 0.3);
+        }
+        
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+        }
+        
+        button.secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        
+        .info {
+            text-align: center;
+            color: #888;
+            font-size: 0.9rem;
+        }
+        
+        .legend {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 15px;
+            font-size: 0.85rem;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        
+        .dot.true { background: #00ff88; }
+        .dot.pred { background: #ff6b6b; }
+        
+        .explanation {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        
+        .explanation h3 {
+            color: #00d4ff;
+            margin-bottom: 10px;
+        }
+        
+        .explanation p {
+            line-height: 1.6;
+            color: #ccc;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧠 World Model Visualization</h1>
+        <p class="subtitle">Latent Space Trajectory & Predicted Rollouts</p>
+        
+        <div class="controls">
+            <button class="primary" onclick="playAnimation()">▶ Play</button>
+            <button class="secondary" onclick="pauseAnimation()">⏸ Pause</button>
+            <button class="secondary" onclick="resetAnimation()">↺ Reset</button>
+        </div>
+        
+        <div class="demo-container">
+            <div class="panel">
+                <h2>🎯 Latent Space (2D Projection)</h2>
+                <canvas id="latentCanvas" width="400" height="400"></canvas>
+                <div class="legend">
+                    <div class="legend-item"><span class="dot true"></span> True Trajectory</div>
+                    <div class="legend-item"><span class="dot pred"></span> Predicted</div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <h2>🖼️ Reconstructed Frames</h2>
+                <canvas id="frameCanvas" width="400" height="400"></canvas>
+            </div>
+        </div>
+        
+        <div class="info">
+            Step: <span id="stepDisplay">0</span> / <span id="totalSteps">0</span>
+        </div>
+        
+        <div class="explanation">
+            <h3>What am I looking at?</h3>
+            <p>
+                <strong>Left:</strong> The latent space visualization. Each point represents the model's 
+                internal understanding of the world at a specific moment. The green line shows the 
+                <em>actual</em> trajectory, while red shows what the model <em>predicts</em> would happen.
+            </p>
+            <p style="margin-top: 10px;">
+                <strong>Right:</strong> The reconstructed frame - what the decoder produces from the latent state.
+                This shows how well the model understands the visual world.
+            </p>
+            <p style="margin-top: 10px;">
+                <em>This is the essence of World Models: compress the world into a compact representation, 
+                then use that to predict future states!</em>
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // Demo data - simulated latent trajectories
+        // In real usage, this would come from export_web_data.py
+        const demoData = generateDemoData();
+        
+        let currentStep = 0;
+        let isPlaying = false;
+        let animationId = null;
+        
+        const latentCanvas = document.getElementById('latentCanvas');
+        const frameCanvas = document.getElementById('frameCanvas');
+        const latentCtx = latentCanvas.getContext('2d');
+        const frameCtx = frameCanvas.getContext('2d');
+        
+        document.getElementById('totalSteps').textContent = demoData.sequenceLength;
+        
+        function generateDemoData() {
+            // Generate fake latent trajectories for demo
+            const seqLen = 60;
+            const truePath = [];
+            const predPath = [];
+            
+            let x = 0.3, y = 0.5;
+            let vx = 0.01, vy = 0.008;
+            
+            for (let i = 0; i < seqLen; i++) {
+                truePath.push({ x, y });
+                
+                // Add some drift for prediction
+                predPath.push({ 
+                    x: x + (Math.random() - 0.5) * 0.1, 
+                    y: y + (Math.random() - 0.5) * 0.1 
+                });
+                
+                // Smooth motion
+                x += vx + Math.sin(i * 0.1) * 0.005;
+                y += vy + Math.cos(i * 0.15) * 0.005;
+                
+                // Bounce
+                if (x < 0.1 || x > 0.9) vx *= -1;
+                if (y < 0.1 || y > 0.9) vy *= -1;
+                
+                x = Math.max(0.05, Math.min(0.95, x));
+                y = Math.max(0.05, Math.min(0.95, y));
+            }
+            
+            return { truePath, predPath, sequenceLength: seqLen };
+        }
+        
+        function drawLatentSpace() {
+            const w = latentCanvas.width;
+            const h = latentCanvas.height;
+            
+            // Clear
+            latentCtx.fillStyle = '#0a0a15';
+            latentCtx.fillRect(0, 0, w, h);
+            
+            // Grid
+            latentCtx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            latentCtx.lineWidth = 1;
+            for (let i = 0; i <= 10; i++) {
+                latentCtx.beginPath();
+                latentCtx.moveTo(i * w / 10, 0);
+                latentCtx.lineTo(i * w / 10, h);
+                latentCtx.stroke();
+                latentCtx.beginPath();
+                latentCtx.moveTo(0, i * h / 10);
+                latentCtx.lineTo(w, i * h / 10);
+                latentCtx.stroke();
+            }
+            
+            // Draw predicted path
+            latentCtx.strokeStyle = '#ff6b6b';
+            latentCtx.lineWidth = 3;
+            latentCtx.beginPath();
+            demoData.predPath.forEach((p, i) => {
+                const px = p.x * w;
+                const py = (1 - p.y) * h;
+                if (i === 0) latentCtx.moveTo(px, py);
+                else latentCtx.lineTo(px, py);
+            });
+            latentCtx.stroke();
+            
+            // Draw true path up to current step
+            latentCtx.strokeStyle = '#00ff88';
+            latentCtx.lineWidth = 3;
+            latentCtx.beginPath();
+            demoData.truePath.slice(0, currentStep + 1).forEach((p, i) => {
+                const px = p.x * w;
+                const py = (1 - p.y) * h;
+                if (i === 0) latentCtx.moveTo(px, py);
+                else latentCtx.lineTo(px, py);
+            });
+            latentCtx.stroke();
+            
+            // Current position
+            if (currentStep < demoData.truePath.length) {
+                const p = demoData.truePath[currentStep];
+                latentCtx.fillStyle = '#00ff88';
+                latentCtx.beginPath();
+                latentCtx.arc(p.x * w, (1 - p.y) * h, 8, 0, Math.PI * 2);
+                latentCtx.fill();
+                
+                // Glow
+                latentCtx.shadowColor = '#00ff88';
+                latentCtx.shadowBlur = 20;
+                latentCtx.fill();
+                latentCtx.shadowBlur = 0;
+            }
+        }
+        
+        function drawFrame() {
+            const w = frameCanvas.width;
+            const h = frameCanvas.height;
+            
+            // Gradient background
+            const grad = frameCtx.createRadialGradient(w/2, h/2, 0, w/2, h/2, w/2);
+            grad.addColorStop(0, '#1a1a3e');
+            grad.addColorStop(1, '#0a0a15');
+            frameCtx.fillStyle = grad;
+            frameCtx.fillRect(0, 0, w, h);
+            
+            // Animated "reconstructed" content
+            const t = currentStep / demoData.sequenceLength;
+            
+            // Moving shapes representing decoded latent
+            const numShapes = 3;
+            for (let i = 0; i < numShapes; i++) {
+                const angle = (i / numShapes) * Math.PI * 2 + t * Math.PI * 2;
+                const radius = 50 + Math.sin(t * Math.PI * 4 + i) * 20;
+                const cx = w/2 + Math.cos(angle) * radius * 0.8;
+                const cy = h/2 + Math.sin(angle) * radius * 0.6;
+                
+                const colors = ['#00d4ff', '#7c3aed', '#00ff88'];
+                frameCtx.fillStyle = colors[i];
+                frameCtx.shadowColor = colors[i];
+                frameCtx.shadowBlur = 30;
+                
+                frameCtx.beginPath();
+                frameCtx.arc(cx, cy, 20 + Math.sin(t * 10 + i) * 5, 0, Math.PI * 2);
+                frameCtx.fill();
+            }
+            
+            // Center "latent state" visualization
+            frameCtx.shadowBlur = 0;
+            frameCtx.fillStyle = '#fff';
+            frameCtx.font = '14px monospace';
+            frameCtx.textAlign = 'center';
+            frameCtx.fillText(`z_${currentStep}`, w/2, h - 20);
+        }
+        
+        function update() {
+            drawLatentSpace();
+            drawFrame();
+            document.getElementById('stepDisplay').textContent = currentStep;
+        }
+        
+        function playAnimation() {
+            if (isPlaying) return;
+            isPlaying = true;
+            
+            function animate() {
+                if (!isPlaying) return;
+                
+                currentStep = (currentStep + 1) % demoData.sequenceLength;
+                update();
+                
+                animationId = setTimeout(animate, 50); // 20fps
+            }
+            animate();
+        }
+        
+        function pauseAnimation() {
+            isPlaying = false;
+            if (animationId) {
+                clearTimeout(animationId);
+                animationId = null;
+            }
+        }
+        
+        function resetAnimation() {
+            pauseAnimation();
+            currentStep = 0;
+            update();
+        }
+        
+        // Initial draw
+        update();
+        
+        // Auto-play on load
+        setTimeout(playAnimation, 500);
+    </script>
+</body>
+</html>

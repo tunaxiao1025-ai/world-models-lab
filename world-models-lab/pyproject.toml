@@ -1,0 +1,25 @@
+[project]
+name = "world-models-lab"
+version = "0.1.0"
+description = "Educational World Models learning project (VAE + RSSM + animated web demos)"
+requires-python = ">=3.10"
+readme = "README.md"
+license = {text = "MIT-0"}
+authors = [{name = "World Models Lab"}]
+dependencies = [
+  "numpy>=1.24",
+  "torch>=2.2",
+  "tqdm>=4.66",
+  "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+# For CarRacing data collection. This is optional because Box2D build
+# can be platform-specific.
+car_racing = [
+  "gymnasium[box2d]>=0.29",
+  "opencv-python>=4.8",
+]
+
+[tool.ruff]
+line-length = 100
